@@ -1,5 +1,5 @@
 // עובד גם בלי אינטרנט: קבצי האתר מהרשת כשיש, ומהמכשיר כשאין. מנועים וצלילים כבדים נטענים פעם אחת
-const V = 'harmonia-__V__', HEAVY = /\/(snd-|mp-|tf\.js|pitch-model|hands|vexflow|supabase|bouzouki)/, CORE = __CORE__;
+const V = 'harmonia-__V__', HEAVY = /\/(snd-|mp-|tf\.js|tf-wasm|wasm-|pitch-model|hands|vexflow|supabase|bouzouki)/, CORE = __CORE__;
 addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(CORE)).then(() => skipWaiting())));
 addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('harmonia-') && x !== V).map(x => caches.delete(x)))).then(() => clients.claim())));
 addEventListener('fetch', e => {

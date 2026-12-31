@@ -6,7 +6,23 @@
   const range = s => { LO = Math.max(21, Math.min(...s)); HI = Math.min(108, Math.max(...s) + (s[0] > 90 ? 12 : 24)); MID = Math.min(57, LO + 9); };
 
   // ---------- הרצת הרשת ----------
-  let model = null;
+  // המעבד הגרפי של טלפונים מחשב בחצי דיוק, ואז חלק מהרשת מחזיר ערכים ריקים. לכן המנוע הראשי הוא WASM: אותו חישוב מלא בכל מכשיר
+  let model = null, eng = '', script = null; const bad = new Set();
+  async function wasm() {
+    const tf = root.tf; await script('tf-wasm.js'); const simd = await tf.env().getAsync('WASM_HAS_SIMD_SUPPORT'); await script(simd ? 'wasm-simd.js' : 'wasm-plain.js');
+    // הקובץ מגיע מהזיכרון, ולכן עובד גם בלי רשת
+    const b = atob(root.TFW), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); const F = root.fetch;
+    root.fetch = (p, o) => (/tfw\/.*\.wasm$/.test(p?.url || p) ? Promise.resolve(new Response(u, { headers: { 'Content-Type': 'application/wasm' } })) : F.call(root, p, o)); tf.wasm.setWasmPaths('tfw/'); tf.env().set('WASM_HAS_MULTITHREAD_SUPPORT', false);
+    try { if (!(await tf.setBackend('wasm'))) throw Error('wasm'); await tf.ready(); } finally { root.fetch = F; root.TFW = 1; }
+  }
+  async function setup(load_) {
+    script = load_ || script; if (script) { await script('tf.js'); await script('pitch-model.js'); } const tf = root.tf; if (eng && !bad.has(eng)) return eng;
+    for (const k of ['wasm', 'webgl', 'cpu']) {
+      if (bad.has(k) || (k === 'wasm' && !script)) continue;
+      try { if (k === 'wasm') await wasm(); else { if (!(await tf.setBackend(k))) throw Error(k); await tf.ready(); if (k === 'webgl' && !tf.env().getBool('WEBGL_RENDER_FLOAT32_ENABLED')) throw Error('half'); } model = null; return (eng = k); } catch (e) { console.warn('engine', k, e?.message || e); bad.add(k); }
+    }
+    throw { code: 'engine' };
+  }
   async function load() {
     if (model) return model;
     const tf = root.tf, M = root.PITCH_MODEL, b = atob(M.w), u = new Uint8Array(b.length);
@@ -14,7 +30,11 @@
     await tf.ready();
     return (model = await tf.loadGraphModel({ load: async () => ({ modelTopology: M.t, weightSpecs: M.s, weightData: u.buffer }) }));
   }
+  // ערך ריק בתוצאה הוא תקלה בחישוב ולא שקט בהקלטה: עוברים למנוע הבא ומתחילים מחדש
   async function infer(x, on, signal) {
+    for (;;) { await setup(); try { return await pass(x, on, signal); } catch (e) { if (e?.code === 'cancelled') throw e; console.warn('engine failed', eng, e?.message || e); bad.add(eng); model = null; } }
+  }
+  async function pass(x, on, signal) {
     const tf = root.tf, m = await load(), N = Math.ceil(x.length / HOP) + 1, F = new Float32Array(N * 88), O = new Float32Array(N * 88);
     const W = Math.ceil(x.length / STEP);
     for (let w = 0; w < W; w++) {
@@ -24,6 +44,7 @@
       const [f, o] = tf.tidy(() => m.execute(tf.tensor(a, [1, WIN, 1]), ['Identity_1', 'Identity_2']));
       const [fd, od] = await Promise.all([f.data(), o.data()]); f.dispose(); o.dispose();
       const T = fd.length / 88;
+      for (let i = 0; i < fd.length; i += 7) if (fd[i] !== fd[i] || od[i] !== od[i]) throw Error('nan');
       for (let t = 15; t < T - 15; t++) {
         const g = Math.round((s + t * HOP) / HOP); if (g < 0 || g >= N) continue;
         for (let p = 0; p < 88; p++) { F[g * 88 + p] = Math.max(F[g * 88 + p], fd[t * 88 + p]); O[g * 88 + p] = Math.max(O[g * 88 + p], od[t * 88 + p]); }
@@ -335,6 +356,6 @@
     const ch = Array(12).fill(0), bs = Array(12).fill(0); for (const n of all) if (!n.v && !n.h) ch[n.m % 12] += n.a * Math.min(1, n.e - n.t); for (const b of ns.bass) bs[b.m % 12] += b.w;
     ns.ch = ch; ns.bs = bs; ns.post = post; return ns;
   }
-  const api = { K, head, range, verify, glides, SR, run, detune, finish, infer, load, notesOf, melody, settle, slides, tremolo, twice, tempo, lock, beats, toBars };
+  const api = { K, setup, engine: () => eng, head, range, verify, glides, SR, run, detune, finish, infer, load, notesOf, melody, settle, slides, tremolo, twice, tempo, lock, beats, toBars };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Hear = api;
 })(typeof self !== 'undefined' ? self : this);
