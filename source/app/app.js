@@ -604,7 +604,7 @@
   // ---------- לשוניות ----------
   let tabNow = 'notes';
   function showTab(k) {
-    tabNow = k; for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === k); for (const t of ['notes', 'theory', 'form', 'way', 'check']) $('t-' + t).hidden = t !== k; loopOff();
+    tabNow = k; for (const b of $('tabs').children) b.setAttribute('aria-selected', b.dataset.tab === k); for (const t of ['notes', 'drill', 'theory', 'form', 'way', 'check']) $('t-' + t).hidden = t !== k; loopOff(); drill.off(); if (k === 'drill') { stop(); hush(); quiet(); drill.load(); $('tabs').scrollIntoView({ block: 'start', behavior: 'smooth' }); }
     if (k === 'notes') { draw(); marks(); } if (k === 'theory') studio(); if (k === 'form') formUI(); if (k === 'way') wayUI(); if (k === 'check') { roll(); camPanel(); if (sel) marks(); else if (S.au?.cam) still_(S.au.at + (S.au.raw[0]?.[0] || 0) + .1); }
   }
   // ---------- מבנה וטיפים ----------
@@ -695,7 +695,7 @@
     if (b.dataset.next && wayNow) { const { q, J } = wayNow, R = q.slice(-6).map(x => [x.t, Math.min(x.e, x.t + x.d), x.m]); let t = q.at(-1).t + Math.min(.6, q.at(-1).d + .05); J.cont.m[b.dataset.next].forEach((m, i) => { const d = J.cont.d[i]; R.push([t, t + d * .96, m]); t += d; }); playList(b, R); }
   };
   $('tabs').onclick = e => { const b = e.target.closest('button'); if (b) showTab(b.dataset.tab); };
-  $('tabs').onkeydown = e => { const o = ['notes', 'theory', 'form', 'way', 'check'], i = o.indexOf(tabNow), d = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1 : 0; if (d) { e.stopPropagation(); const k = o[(i + d + 5) % 5]; showTab(k); $('tb-' + k).focus(); } };
+  $('tabs').onkeydown = e => { const o = ['notes', 'drill', 'theory', 'form', 'way', 'check'], i = o.indexOf(tabNow), d = e.key === 'ArrowLeft' ? 1 : e.key === 'ArrowRight' ? -1 : 0; if (d) { e.stopPropagation(); const k = o[(i + d + 6) % 6]; showTab(k); $('tb-' + k).focus(); } };
 
   // ---------- סולם ואקורדים ----------
   // look: הסולם שמוצג (null = סולם השיר בתצוגה הנוכחית). הכול בגובה של התצוגה: סול, פה או מקורי
@@ -964,7 +964,7 @@
   function page(k, sub = '', o = {}) {
     if (!PAGES[k]) k = 'write'; const same = k === pageNow, key = k + '/' + sub;
     if (pageNow) seenY[pageNow + '/' + pageSub] = scrollY;
-    if (!same && pageNow) { stop(); quiet(); hush(); learn.quiet(); school.quiet(); if (pageNow === 'write' && !$('lbtn').hidden) $('cshut').click(); if (pageNow === 'score' && !$('edit').hidden) $('eclose').click(); }
+    if (!same && pageNow) { stop(); quiet(); hush(); learn.quiet(); school.quiet(); drill.off(); if (pageNow === 'write' && !$('lbtn').hidden) $('cshut').click(); if (pageNow === 'score' && !$('edit').hidden) $('eclose').click(); }
     const back = (same && !sub && (k === 'learn' || k === 'school')) || o.pop; pageNow = k; pageSub = sub;
     for (const [n, id] of Object.entries(PAGES)) $(id).hidden = n !== k;
     document.querySelectorAll('#top [data-page]').forEach(a => (a.dataset.page === (k === 'learn' ? 'school' : k) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current')));
@@ -1301,15 +1301,18 @@
   function start(d) {
     try { const l = d?.S ? d : JSON.parse(localStorage.getItem('bz1') || 'null'); restore(l); } catch {}
     try { update(); } catch (e) { console.error(e); S = demo(); strips = []; update(); }
-    let lw = $('sheet').clientWidth; const ro = new ResizeObserver(() => { if (Math.abs($('sheet').clientWidth - lw) > 2) { lw = $('sheet').clientWidth; draw(); neck(); marks(); roll(); } }); ro.observe($('sheet')); let nw = 0; new ResizeObserver(() => { const w = $('n-sheet').clientWidth; if (w && Math.abs(w - nw) > 2) { nw = w; numDraw(); } }).observe($('n-sheet')); let sw = innerWidth; addEventListener('resize', () => { if (innerWidth !== sw) { sw = innerWidth; neck(); studio(); roll(); } });
+    let lw = $('sheet').clientWidth; const ro = new ResizeObserver(() => { if (Math.abs($('sheet').clientWidth - lw) > 2) { lw = $('sheet').clientWidth; draw(); neck(); marks(); roll(); } }); addEventListener('resize', () => { if (tabNow === 'drill') drill.size(); }); ro.observe($('sheet')); let nw = 0; new ResizeObserver(() => { const w = $('n-sheet').clientWidth; if (w && Math.abs(w - nw) > 2) { nw = w; numDraw(); } }).observe($('n-sheet')); let sw = innerWidth; addEventListener('resize', () => { if (innerWidth !== sw) { sw = innerWidth; neck(); studio(); roll(); } });
     cap('sample'); cap('downloads'); library();
   }
   const learn = Learn.init({ nav: v => page('learn', v),  tuning: () => C.TUNINGS[S.tun], audio, ready: sndOk, hit: (m, at, len, vol) => hit(m, at, len, null, vol), now: () => AC.currentTime, ctx: () => AC, hush: () => { stop(); hush(); quiet(); }, board: boardSVG, strN, heard, key: keyNow, pitch: (b, sr) => pitchNow(b, sr, true), mic: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }) });
+  // התווים לתרגול: קשתות מאוחדות לתו אחד, והחזרות לא מוכפלות
+  const drillNotes = () => { const o = []; let t = 0; view.bars.forEach((b, bi) => b.ev.forEach((e, ei) => { const d = (C.dur(e.src.d)?.t ?? 48) / 48; if (e.from && o.length) o.at(-1).d += d; else if (e.p.length) o.push({ t, d, p: e.p, b: bi, e: ei, tab: e.tab || [], he: e.sp.map(C.nameHe).join(' ') }); t += d; })); return o; };
+  const drill = Drill.init({ notes: drillNotes, sid: () => S.sid || S.title || '', title: () => S.title || 'בלי שם', bpm: () => V.bpm || 90, meter: () => { const m = S.time ? S.time[0] * 4 / S.time[1] : 4; return Math.max(2, Math.min(6, Math.round(m))); }, tuning: () => C.TUNINGS[S.tun], strN, strLat: p => C.TON.major[p % 12], name: m => C.nameHe(C.spell(m, view.pc ?? S.key.pc, S.key.mode)), audio, ready: sndOk, hit: (m, at, len, vol) => hit(m, at, len, null, vol), now: () => AC.currentTime, ctx: () => AC, hush: () => { stop(); hush(); quiet(); }, pitch: (b, sr) => pitchNow(b, sr, true), mic: () => navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }) });
   const school = School.init({ tuning: () => ({ ...C.TUNINGS[N.tun || S.tun], short: 'ה' + C.TUNINGS[N.tun || S.tun].name.split(',')[0] }), strN, audio, ctx: () => AC, now: () => AC.currentTime, hush: () => { stop(); hush(); quiet(); }, ready: f => sndOk(f), hit: (m, at, len, vol) => hit(m, at, len, null, vol),
     go: v => (v === 'scales' ? page('learn') : v === 'quiz' ? (page('learn', 'quiz'), $('l-ask').click()) : page('school', v)), scale: (id, pc) => learn.open(id, pc) });
   document.querySelector('[data-lhub]').onclick = () => page('school');
   page(...pageOf(), { first: true });
   learnUp = learn.refresh; learnOff = learn.quiet; $('th-learn').onclick = () => { const k = look?.mode ? { pc: look.pc, mode: look.mode } : keyNow(); learn.open(k.mode, k.pc); };
-  window.__bz = { page, school, learn, showTab, takeAudio, focus, live: () => cam_, applyRead, pdf, pages, state, zip };
+  window.__bz = { page, drill, school, learn, showTab, takeAudio, focus, live: () => cam_, applyRead, pdf, pages, state, zip };
   if (window.claude?.hot?.ready) window.claude.hot.ready(start); else start(window.claude?.hot?.data);
 }
